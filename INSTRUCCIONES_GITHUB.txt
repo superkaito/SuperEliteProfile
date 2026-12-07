@@ -1,0 +1,40 @@
+================================================================================
+SUBIR ESTE PROYECTO A GITHUB (una vez por máquina)
+================================================================================
+El repositorio GIT LOCAL ya está creado con commit inicial (112 archivos).
+Carpeta: plugin de bug arreglado
+
+PASO 1 — Iniciar sesión en GitHub CLI (navegador)
+  Abre PowerShell o CMD y ejecuta:
+    gh auth login
+  Elige: GitHub.com → HTTPS → Login with a web browser → copia el código.
+
+PASO 2 — Crear repo y subir (elige nombre si "SuperEliteProfile" ya existe en tu cuenta)
+    cd "C:\Users\gd434\Desktop\proyectos cursor\plugin de bug arreglado"
+    gh repo create SuperEliteProfile --public --source=. --remote=origin --description "Plugin Paper 1.21.4 nLogin + MMOProfiles" --push
+
+  Si el nombre está ocupado:
+    gh repo create superelite-profile-paper --public --source=. --remote=origin --push
+
+PASO 3 — Verificar
+    gh repo view --web
+    git remote -v
+    git status
+
+ALTERNATIVA sin gh: crea un repo vacío en github.com → New repository → luego:
+    git remote add origin https://github.com/TU_USUARIO/NOMBRE_REPO.git
+    git push -u origin main
+
+================================================================================
+QUÉ INCLUYE EL COMMIT
+================================================================================
+- Todo el código fuente (SuperEliteProfile/src)
+- libs/ (Paper, nLogin, MMOProfiles API para compilar offline)
+- Gradle wrapper + build.gradle
+- JARs actuales y historial (_archivo_versiones/)
+- build/libs y SuperEliteProfile.jar
+- CONTEXTO_PARA_IA.txt, README.md, config.yml plantilla
+
+NO se incluyen: .env, claves (ver .gitignore)
+
+================================================================================
