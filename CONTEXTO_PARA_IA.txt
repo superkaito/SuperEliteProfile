@@ -143,6 +143,13 @@ JARs: _archivo_versiones/SuperEliteProfile/ y SuperEliteProfile/_archivo_version
 nLogin API: https://docs.nickuc.com/nlogin/
 MMOProfiles API: https://docs.phoenixdevt.fr/mmoprofiles/
 
+--------------------------------------------------------------------------------
+10. GIT / GITHUB
+--------------------------------------------------------------------------------
+Repositorio git en la raíz del proyecto (rama main).
+Subida a GitHub remota: ver INSTRUCCIONES_GITHUB.txt (requiere gh auth login).
+Tras clonar en otro PC: leer este archivo (CONTEXTO_PARA_IA.txt) en el primer mensaje al asistente.
+
 ================================================================================
 Fin del contexto — adjunta este archivo al iniciar chat en Cursor/otro IDE.
 ================================================================================
