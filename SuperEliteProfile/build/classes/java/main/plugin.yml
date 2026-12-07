@@ -1,0 +1,31 @@
+name: SuperEliteProfile
+version: '1.2.7'
+main: net.superelite.profile.SuperEliteProfile
+api-version: '1.21'
+description: Coordinates nLogin authentication with MMOProfiles selection and server entry
+authors: [SuperElite]
+load: POSTWORLD
+loadafter:
+  - nLogin
+  - MMOProfiles
+depend: []
+softdepend:
+  - Multiverse-Core
+  - PlaceholderAPI
+  - LuckPerms
+  - Essentials
+
+commands:
+  supereliteprofile:
+    description: SuperEliteProfile administration
+    aliases: [sep, superelite]
+    permission: supereliteprofile.admin
+    usage: /supereliteprofile <subcommand>
+
+permissions:
+  supereliteprofile.admin:
+    description: Full access to SuperEliteProfile commands
+    default: op
+  supereliteprofile.bypass.lock:
+    description: Deprecated; no longer bypasses profile selection gate
+    default: false

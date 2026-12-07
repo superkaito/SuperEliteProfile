@@ -1,0 +1,66 @@
+plugins {
+    id 'java'
+}
+
+group = 'net.superelite'
+version = '1.0.6'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc'
+        url = uri('https://repo.papermc.io/repository/maven-public/')
+    }
+    maven {
+        name = 'nickuc'
+        url = uri('https://repo.nickuc.com/maven-releases/')
+    }
+    maven {
+        name = 'phoenixdevt'
+        url = uri('https://nexus.phoenixdevt.fr/repository/maven-public/')
+    }
+}
+
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT'
+    compileOnly 'com.nickuc.login:api:10.4'
+    compileOnly 'fr.phoenixdevt:Profile-API:1.2.1'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+jar {
+    archiveFileName = 'SuperEliteProfile.jar'
+}
+
+tasks.register('copyJar', Copy) {
+    dependsOn jar
+    from jar.archiveFile
+    into layout.projectDirectory
+    description = 'Copia SuperEliteProfile.jar a la raiz del proyecto'
+}
+
+tasks.register('archiveVersionedJar', Copy) {
+    dependsOn jar
+    from jar.archiveFile
+    into layout.projectDirectory.dir('../_archivo_versiones/SuperEliteProfile')
+    rename { 'SuperEliteProfile-' + project.version + '.jar' }
+    description = 'Guarda una copia numerada en _archivo_versiones/SuperEliteProfile'
+}
+
+tasks.build {
+    dependsOn copyJar
+}
+
+processResources {
+    filteringCharset = 'UTF-8'
+}

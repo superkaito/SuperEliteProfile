@@ -1,0 +1,148 @@
+================================================================================
+CONTEXTO DEL PROYECTO — SuperEliteProfile (para asistentes IA en otro equipo)
+================================================================================
+Última actualización: 2025-12-07
+Versión plugin en código: ver SuperEliteProfile/src/main/resources/plugin.yml (1.2.7 al archivar este repo)
+
+--------------------------------------------------------------------------------
+1. QUÉ ES ESTE REPOSITORIO
+--------------------------------------------------------------------------------
+Carpeta raíz: "plugin de bug arreglado"
+  - SuperEliteProfile/     → código fuente del plugin Minecraft Paper 1.21.4
+  - _archivo_versiones/    → JARs numerados históricos (backup de releases)
+
+Plugin: **SuperEliteProfile** (net.superelite.profile)
+Coordina la entrada al servidor entre:
+  - **nLogin** (login / registro ANTES del flujo del plugin)
+  - **MMOProfiles** (menú y datos de personajes; el plugin NO simula el menú)
+
+Objetivo: desde que el jugador termina nLogin hasta que está en el lobby con perfil cargado.
+
+--------------------------------------------------------------------------------
+2. STACK Y DEPENDENCIAS
+--------------------------------------------------------------------------------
+- Java 21
+- Paper API 1.21.4 (compileOnly)
+- nLogin API com.nickuc.login:api:10.4
+- MMOProfiles Profile-API fr.phoenixdevt:Profile-API:1.2.1
+
+JARs de compilación local (por si Gradle no descarga en la máquina):
+  SuperEliteProfile/libs/
+    paper-api.jar, nlogin-api-10.4.jar, Profile-API-1.2.1.jar, adventure-*.jar, etc.
+
+Compilación preferida: SuperEliteProfile/gradlew build
+En Windows del autor original a veces falló Gradle por SSL (PKIX) → compilación manual:
+
+  set JDK=C:\Program Files\Java\jdk-21\bin
+  cd SuperEliteProfile
+  javac -encoding UTF-8 --release 21 -cp "libs\*" -d build\classes\java\main (todos los .java en src\main\java)
+  copy src\main\resources\* build\classes\java\main\
+  jar cf build\libs\SuperEliteProfile-1.2.7.jar -C build\classes\java\main .
+  copy build\libs\SuperEliteProfile-1.2.7.jar SuperEliteProfile.jar
+
+Salida lista para servidor: SuperEliteProfile/SuperEliteProfile.jar
+
+--------------------------------------------------------------------------------
+3. ARQUITECTURA (paquete net.superelite.profile)
+--------------------------------------------------------------------------------
+SuperEliteProfile.java          — bootstrap plugin
+config/PluginConfig.java         — config.yml
+models/PlayerSession.java        — flags sesión (gate, menú, anchors, tareas)
+state/SessionState.java          — máquina de estados
+
+managers/
+  PlayerSessionManager.java      — flujo auth → selección → perfil → lobby
+  ProfileSelectionGate.java      — cuándo aplica bloqueo (solo zona selección efectiva)
+  ProfileMenuGuard.java          — clics en GUI MMO; pausa pin de posición con menú abierto
+  LockManager.java               — freeze (anchor, atributos, enforcer 1 tick)
+  ServerEntryManager.java        — TP lobby tras perfil listo
+  MmoMenuReadinessManager.java   — pulsos preparación / mmoprofiles open
+  PlayerFeedbackManager.java     — sonidos/títulos
+
+listeners/
+  PlayerConnectionListener.java
+  PlayerLockListener.java        — move, chat, comandos, inventario, teleport
+
+integration/
+  nlogin/                        — auth API + eventos
+  mmoprofiles/                   — ProfileProvider, eventos ProfileSelect/Selected
+
+teleport/TeleportService.java    — TP autorizado + reintentos
+
+--------------------------------------------------------------------------------
+4. MÁQUINA DE ESTADOS (resumen)
+--------------------------------------------------------------------------------
+UNAUTHENTICATED → nLogin controla; SuperEliteProfile NO bloquea aquí.
+AUTHENTICATED → tras login; prepareSelection().
+PREPARING_SELECTION / SELECTING_PROFILE → TP a spawn selección; bloqueo si gate activo.
+PROFILE_SELECTION_RECEIVED / WAITING_PROFILE_LOAD → perfil elegido, espera aplicación MMO.
+PROFILE_READY → SERVER_ENTRY / TELEPORTING → lobby → COMPLETED.
+
+Comando debug: /supereliteprofile status <jugador>
+Permiso admin: supereliteprofile.admin
+
+--------------------------------------------------------------------------------
+5. BLOQUEO Y SELECCIÓN DE PERFIL (decisiones importantes)
+--------------------------------------------------------------------------------
+- Bloqueo (movimiento, chat, comandos) solo durante **selección de perfil**, no durante /login nLogin.
+- ProfileSelectionGate.isActive(): requiere jugador autenticado, perfil pendiente, y estar en
+  **zona efectiva de selección** (cerca de profile-selection.location, NO dentro del lobby configurado).
+- Si el jugador está en lobby o fuera de zona: modo **hands-off** (1.2.7+):
+  - No cerrar GUI cada tick ni reiniciar flujo agresivamente.
+  - releaseSelectionLockIfDisplaced() suelta freeze y cancela pulsos de menú.
+  - recoverIfDisplacedFromSelection() solo devuelve al spawn de selección si
+    settings.recovery.return-to-selection-on-displace: true (por defecto **false**).
+- ProfileMenuGuard: permitir interacción con inventarios tipo menú aunque el jugador esté desplazado
+  (bug histórico: mandar al lobby durante selección rompía clics).
+
+Archivos clave para bugs de lobby/selección:
+  ProfileSelectionGate.java, ProfileMenuGuard.java, PlayerSessionManager.java,
+  MmoMenuReadinessManager.java, PlayerLockListener.java, LockManager.java
+
+--------------------------------------------------------------------------------
+6. CONFIG.YML (claves relevantes)
+--------------------------------------------------------------------------------
+settings.profile-selection.lock-player
+settings.lock.selection-radius          (default 48; solapamiento lobby/selección)
+settings.lock.cancel-foreign-teleports
+settings.recovery.return-to-selection-on-displace  (nuevo 1.2.7, default false)
+profile-selection.location                → /supereliteprofile setspawn
+lobby.location                            → /supereliteprofile setlobby
+settings.profile-selection.mmo-menu-open.console-commands → mmoprofiles open {player}
+
+Tras clonar: copiar config del servidor si existe; el del repo es plantilla sin coords reales.
+
+--------------------------------------------------------------------------------
+7. HISTORIAL DE VERSIONES / BUGS RECIENTES
+--------------------------------------------------------------------------------
+1.0.x–1.1.x: feedback, freeze sin pociones, gate unificado.
+1.2.0–1.2.4: ProfileMenuGuard (no TP cada tick con GUI abierta).
+1.2.5–1.2.6: desplazamiento lobby vs zona selección, recuperación.
+1.2.7: hands-off fuera de zona; no cerrar inventario en loop; return-to-selection opcional.
+
+Bug abierto reportado por el usuario: mandar jugador al lobby durante selección de perfil.
+Verificar con status + reproduce; ajustar gate/recovery/menú según cómo se manda al lobby
+(comando plugin, Essentials, Multiverse, etc.).
+
+JARs: _archivo_versiones/SuperEliteProfile/ y SuperEliteProfile/_archivo_versiones/SuperEliteProfile/
+(ambas rutas pueden existir; la raíz del repo tiene _archivo_versiones global).
+
+--------------------------------------------------------------------------------
+8. CONVENCIONES PARA LA IA
+--------------------------------------------------------------------------------
+- Cambios mínimos; no refactorizar sin pedido.
+- No commitear .env ni claves.
+- plugin.yml version debe coincidir con JAR archivado tras cada release.
+- Probar compilación tras cambios Java.
+- Mensajes al usuario en español si el proyecto es para servidor hispanohablante.
+- Readme detallado: SuperEliteProfile/README.md
+
+--------------------------------------------------------------------------------
+9. ENLACES ÚTILES
+--------------------------------------------------------------------------------
+nLogin API: https://docs.nickuc.com/nlogin/
+MMOProfiles API: https://docs.phoenixdevt.fr/mmoprofiles/
+
+================================================================================
+Fin del contexto — adjunta este archivo al iniciar chat en Cursor/otro IDE.
+================================================================================

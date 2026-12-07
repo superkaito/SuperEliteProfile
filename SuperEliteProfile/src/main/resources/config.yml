@@ -1,0 +1,153 @@
+settings:
+  enabled: true
+  debug: false
+
+  authentication:
+    enabled: true
+
+  profile-selection:
+    enabled: true
+    # Solo durante seleccion de perfil (nLogin bloquea antes del /login)
+    lock-player: true
+    menu-detection:
+      enabled: true
+      timeout-ticks: 200
+      inventory-title-keywords:
+        - profile
+        - mmoprofiles
+        - character
+        - perfil
+        - seleccion
+        - select
+    mmo-menu-open:
+      enabled: true
+      max-attempts: 12
+      console-commands:
+        - "mmoprofiles open {player}"
+    menu-readiness:
+      enabled: true
+      preparation-pulse-ticks:
+        - 1
+        - 5
+        - 10
+        - 20
+        - 40
+        - 60
+        - 100
+        - 140
+
+  server-entry:
+    enabled: true
+    teleport-to-lobby: true
+    max-retries: 3
+    retry-delay-ticks: 20
+    teleport-verification-tolerance: 2.0
+
+  recovery:
+    enabled: true
+    # false = si mandas al lobby durante seleccion, el plugin NO pelea (no cierra GUI ni re-TP). true = devuelve al spawn de seleccion.
+    return-to-selection-on-displace: false
+    keep-player-locked-on-error: true
+    profile-load-timeout-ticks: 6000
+
+  compatibility:
+    nlogin: true
+    mmoprofiles: true
+    multiverse: true
+
+  lock:
+    reapply-interval-ticks: 1
+    selection-radius: 48
+    snap-back-to-selection: true
+    cancel-foreign-teleports: true
+
+  disconnect:
+    cleanup-on-quit: true
+
+  feedback:
+    enabled: true
+    volume: 1.0
+    pitch: 1.0
+    sounds:
+      enabled: true
+      authentication: ENTITY_PLAYER_LEVELUP
+      selection-teleport: ENTITY_ENDERMAN_TELEPORT
+      menu-detected: BLOCK_NOTE_BLOCK_PLING
+      profile-selected: UI_TOAST_CHALLENGE_COMPLETE
+      profile-ready: ENTITY_EXPERIENCE_ORB_PICKUP
+      lobby-teleport: ENTITY_ENDERMAN_TELEPORT
+      completed: ENTITY_PLAYER_LEVELUP
+    titles:
+      enabled: true
+      authentication:
+        title: "&aSesion iniciada"
+        subtitle: "&7Preparando seleccion de perfil"
+      selection-teleport:
+        title: "&bSeleccion de perfil"
+        subtitle: "&7Elige tu personaje"
+      menu-detected:
+        title: ""
+        subtitle: "&7Usa el menu para elegir"
+      profile-selected:
+        title: "&ePerfil elegido"
+        subtitle: "&f%profile%"
+      profile-ready:
+        title: "&aPerfil listo"
+        subtitle: "&7Entrando al servidor..."
+      lobby-teleport:
+        title: ""
+        subtitle: "&7Teletransportando al lobby..."
+      completed:
+        title: "&a&lBienvenido"
+        subtitle: "&7Disfruta tu aventura"
+    chat:
+      enabled: true
+      authentication: "&aAutenticacion correcta."
+      selection-teleport: "&7Zona de seleccion. &eNo puedes moverte hasta terminar."
+      menu-detected: "&7Menu de perfiles abierto."
+      profile-selected: "&7Perfil &f%profile% &7seleccionado. Cargando datos..."
+      profile-ready: "&7Perfil &f%profile% &7listo."
+      lobby-teleport: "&7Teletransportando al lobby..."
+      completed: "&aEntrada completada. Ya puedes jugar."
+
+profile-selection:
+  enabled: true
+  location:
+    world: world
+    x: 110.5
+    y: 63.0
+    z: -149.5
+    yaw: 0.0
+    pitch: 0.0
+
+lobby:
+  enabled: true
+  location:
+    world: world
+    x: 0.5
+    y: 80.0
+    z: 0.5
+    yaw: 0.0
+    pitch: 0.0
+
+allowed-commands:
+  - msg
+  - r
+  - reply
+  - tell
+
+messages:
+  prefix: '&8[&bSuperEliteProfile&8] &7'
+  no-permission: '&cNo tienes permiso.'
+  reload-success: '&aConfiguracion recargada.'
+  spawn-set: '&aUbicacion de seleccion guardada.'
+  spawn-removed: '&aUbicacion de seleccion eliminada.'
+  spawn-missing: '&cNo hay ubicacion de seleccion configurada.'
+  lobby-set: '&aLobby guardado.'
+  lobby-removed: '&aLobby eliminado.'
+  lobby-missing: '&cNo hay lobby configurado.'
+  player-not-found: '&cJugador no encontrado.'
+  status: '&7Estado de &f%player%&7: &f%state%'
+  reset-done: '&aEstado reiniciado para &f%player%&a.'
+  force-entry-done: '&aEntrada forzada iniciada para &f%player%&a.'
+  force-entry-fail: '&cNo se pudo forzar la entrada: &f%reason%'

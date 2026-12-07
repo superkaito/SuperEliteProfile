@@ -1,0 +1,16 @@
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Gradle cache (wrapper y fuentes sí van al repo)
+.gradle/
+**/.gradle/
+
+# No subir secretos si algún día se añaden
+.env
+.env.*
+*.pem
+**/credentials*.json
