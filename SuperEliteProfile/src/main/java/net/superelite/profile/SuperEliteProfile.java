@@ -2,9 +2,12 @@ package net.superelite.profile;
 
 import net.superelite.profile.commands.SuperEliteProfileCommand;
 import net.superelite.profile.compatibility.MultiverseCompatibility;
+import net.superelite.profile.config.ConfigUpdater;
 import net.superelite.profile.config.PluginConfig;
 import net.superelite.profile.integration.mmoprofiles.MMOProfilesIntegration;
 import net.superelite.profile.integration.nlogin.NLoginIntegration;
+import net.superelite.profile.listeners.InventoryTraceListener;
+import net.superelite.profile.listeners.MythicLibMenuLoopGuard;
 import net.superelite.profile.listeners.PlayerConnectionListener;
 import net.superelite.profile.listeners.PlayerLockListener;
 import net.superelite.profile.managers.PlayerFeedbackManager;
@@ -31,6 +34,7 @@ public final class SuperEliteProfile extends JavaPlugin {
     public void onEnable() {
         instance = this;
         saveDefaultConfig();
+        ConfigUpdater.sync(this);
         this.pluginConfig = new PluginConfig(this);
         this.pluginConfig.load();
         this.diagnosticLogger = new DiagnosticLogger(this);
@@ -53,6 +57,10 @@ public final class SuperEliteProfile extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new PlayerConnectionListener(this), this);
         getServer().getPluginManager().registerEvents(new PlayerLockListener(this), this);
+        InventoryTraceListener inventoryTrace = new InventoryTraceListener(this);
+        getServer().getPluginManager().registerEvents(inventoryTrace, this);
+        getServer().getPluginManager().registerEvents(new MythicLibMenuLoopGuard(this), this);
+        getServer().getScheduler().runTaskLater(this, inventoryTrace::dumpWhenReady, 100L);
 
         MultiverseCompatibility.checkAndWarn(this);
 
@@ -63,7 +71,8 @@ public final class SuperEliteProfile extends JavaPlugin {
             pluginCommand.setTabCompleter(command);
         }
 
-        diagnosticLogger.info("SuperEliteProfile habilitado");
+        diagnosticLogger.info("SuperEliteProfile habilitado v" + getDescription().getVersion()
+                + (pluginConfig.isHandsOffMmoProfilesGui() ? " [hands-off MMO GUI]" : ""));
         diagnosticLogger.logServiceStatus(nLoginIntegration.isAvailable(), mmoProfilesIntegration.isAvailable());
     }
 
@@ -77,6 +86,7 @@ public final class SuperEliteProfile extends JavaPlugin {
 
     public void reloadPluginConfig() {
         reloadConfig();
+        ConfigUpdater.sync(this);
         pluginConfig.load();
     }
 

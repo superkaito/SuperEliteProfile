@@ -4,6 +4,7 @@ import net.superelite.profile.SuperEliteProfile;
 import net.superelite.profile.config.StoredLocation;
 import net.superelite.profile.models.PlayerSession;
 import net.superelite.profile.utils.DiagnosticLogger;
+import net.superelite.profile.utils.InventoryTrace;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -32,6 +33,7 @@ public final class TeleportService {
         session.markAuthorizedTeleport(true);
         logger.debug("Teleport autorizado " + purpose + " " + player.getName()
                 + " from " + format(before) + " to " + format(target));
+        InventoryTrace.ourCall(plugin, player, "teleport proposito=" + purpose);
         boolean teleported = player.teleport(target, PlayerTeleportEvent.TeleportCause.PLUGIN);
         if (!teleported) {
             session.markAuthorizedTeleport(false);

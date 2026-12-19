@@ -1,5 +1,5 @@
 name: SuperEliteProfile
-version: '1.2.7'
+version: '1.8.1'
 main: net.superelite.profile.SuperEliteProfile
 api-version: '1.21'
 description: Coordinates nLogin authentication with MMOProfiles selection and server entry

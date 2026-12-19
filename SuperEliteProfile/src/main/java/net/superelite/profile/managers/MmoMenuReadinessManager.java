@@ -2,16 +2,17 @@ package net.superelite.profile.managers;
 
 import net.superelite.profile.SuperEliteProfile;
 import net.superelite.profile.integration.mmoprofiles.MMOProfilesMenuOpener;
+import net.superelite.profile.managers.ProfileSelectionHandsOff;
 import net.superelite.profile.models.PlayerSession;
-import net.superelite.profile.managers.ProfileMenuGuard;
-import net.superelite.profile.managers.ProfileSelectionGate;
 import net.superelite.profile.state.SessionState;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
+import java.util.Arrays;
+
 /**
- * Prepara condiciones para que MMOProfiles abra su GUI por su cuenta (sin abrir ni simular el menú).
+ * Deja que MMOProfiles abra el menu solo; un unico intento de consola solo si tras el delay no hay GUI.
  */
 public final class MmoMenuReadinessManager {
 
@@ -25,12 +26,29 @@ public final class MmoMenuReadinessManager {
 
     public void beginPreparation(Player player, PlayerSession session) {
         cancelPreparation(session);
-        long[] delays = plugin.getPluginConfig().getMenuPreparationPulseTicks();
+        if (ProfileSelectionHandsOff.enabled(plugin)) {
+            return;
+        }
+        if (!plugin.getPluginConfig().isMenuReadinessEnabled()
+                || !plugin.getPluginConfig().isMmoMenuOpenEnabled()) {
+            return;
+        }
+
+        long[] delays;
+        if (plugin.getPluginConfig().isMmoMenuOpenFallbackOnly()) {
+            delays = new long[] {plugin.getPluginConfig().getMmoMenuFallbackDelayTicks()};
+        } else {
+            delays = plugin.getPluginConfig().getMenuPreparationPulseTicks();
+        }
+
         int[] taskIds = new int[delays.length];
+        Arrays.fill(taskIds, -1);
+        session.setMenuPrepTaskIds(taskIds);
         for (int i = 0; i < delays.length; i++) {
             long delay = delays[i];
             int index = i;
-            taskIds[i] = plugin.getServer().getScheduler().runTaskLater(plugin, () -> pulse(player, session, index), delay)
+            taskIds[i] = plugin.getServer().getScheduler()
+                    .runTaskLater(plugin, () -> pulse(player, index), delay)
                     .getTaskId();
         }
         session.setMenuPrepTaskIds(taskIds);
@@ -46,61 +64,45 @@ public final class MmoMenuReadinessManager {
     }
 
     public void promptMmoMenuIfNeeded(Player player, PlayerSession session, String reason) {
-        if (!player.isOnline() || session.isProfileMenuOpen() || session.isMenuDetected()) {
-            return;
-        }
-        if (ProfileMenuGuard.hasProfileLikeMenuOpen(player)) {
-            session.setProfileMenuOpen(true);
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (now - session.getLastMmoMenuPromptAt() < 4000L) {
-            return;
-        }
-        session.setLastMmoMenuPromptAt(now);
-        menuOpener.tryOpen(player, session, "displaced-" + reason);
+        menuOpener.tryOpen(player, session, reason);
     }
 
-    private void pulse(Player player, PlayerSession session, int index) {
+    private void pulse(Player player, int index) {
         if (!player.isOnline()) {
             return;
         }
-        if (ProfileSelectionGate.isDisplacedFromSelection(plugin, player, session)) {
-            cancelPreparation(session);
-            return;
-        }
-        if (!isAwaitingMmoMenu(session)) {
-            cancelPreparation(session);
-            return;
-        }
-        if (session.isMenuDetected() || session.isProfileMenuOpen()) {
-            cancelPreparation(session);
-            return;
-        }
-
-        Location anchor = session.getSelectionAnchor();
-        if (anchor != null) {
-            Chunk chunk = anchor.getChunk();
-            if (!chunk.isLoaded()) {
-                chunk.load(true);
+        PlayerSession session = plugin.getSessionManager().getSession(player);
+        synchronized (session.menuOpenMonitor()) {
+            if (!isAwaitingMmoMenu(session) || session.isMmoMenuOpenBlocked()) {
+                cancelPreparation(session);
+                return;
             }
-        }
-
-        String openTitle = net.superelite.profile.utils.InventoryTitles.plain(player.getOpenInventory());
-        boolean profileLike = plugin.getPluginConfig().isProfileInventoryTitle(openTitle);
-        if (!profileLike && player.getOpenInventory().getTopInventory().getSize() > 0) {
-            String lower = openTitle.toLowerCase();
-            if (!lower.contains("cosmetic") && !lower.contains("mmo")) {
-                player.closeInventory();
+            if (session.isMenuDetected() || session.isProfileMenuOpen()
+                    || ProfileMenuGuard.hasProfileLikeMenuOpen(plugin, player, session)) {
+                plugin.getDiagnosticLogger().debug("Pulso menu omitido (GUI ya visible) #" + index + " "
+                        + player.getName());
+                cancelPreparation(session);
+                return;
             }
-        }
 
-        player.updateInventory();
-        if (ProfileSelectionGate.isActive(plugin, player, session)) {
-            plugin.getLockManager().engageMovement(player, session, session.getFreezeAnchor());
+            Location anchor = session.getSelectionAnchor();
+            if (anchor != null) {
+                Chunk chunk = anchor.getChunk();
+                if (!chunk.isLoaded()) {
+                    chunk.load(true);
+                }
+            }
+
+            if (!ProfileMenuGuard.shouldPausePositionPin(plugin, player, session)
+                    && ProfileSelectionGate.isActive(plugin, player, session)) {
+                plugin.getLockManager().engageMovement(player, session, session.getFreezeAnchor());
+            }
+
+            menuOpener.tryOpen(player, session, plugin.getPluginConfig().isMmoMenuOpenFallbackOnly()
+                    ? "fallback"
+                    : "pulse-" + index);
+            plugin.getDiagnosticLogger().debug("Pulso menu MMOProfiles #" + index + " para " + player.getName());
         }
-        menuOpener.tryOpen(player, session, "pulse-" + index);
-        plugin.getDiagnosticLogger().debug("Pulso preparacion menu MMOProfiles #" + index + " para " + player.getName());
     }
 
     public static boolean isAwaitingMmoMenu(PlayerSession session) {

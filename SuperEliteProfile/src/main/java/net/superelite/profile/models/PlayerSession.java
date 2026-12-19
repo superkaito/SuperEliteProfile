@@ -30,6 +30,7 @@ public final class PlayerSession {
     private volatile Location freezeAnchor;
     private volatile boolean movementFreezeActive;
     private volatile boolean profileGateLocked;
+    private volatile boolean selectionAbandoned;
     private volatile long lastDisplacementRecoveryAt;
     private volatile long lastMmoMenuPromptAt;
     private int menuDetectionTaskId = -1;
@@ -38,13 +39,20 @@ public final class PlayerSession {
     private int authPollTaskId = -1;
     private int profileReadyPollTaskId = -1;
     private int[] menuPrepTaskIds = new int[0];
+    private int[] menuOpenRequestTaskIds = new int[0];
     private int mmoMenuOpenAttempts;
+    private volatile boolean mmoMenuOpenBlocked;
+    private volatile boolean mmoMenuOpenIssued;
+    private volatile boolean consoleOpenConsumed;
+    private volatile boolean profileGuiLockSoftened;
+    private int inventoryTraceLines;
     private Float savedWalkSpeed;
     private Float savedFlySpeed;
     private Double savedMovementSpeed;
     private Double savedJumpStrength;
     private Double savedGravity;
     private final AtomicBoolean preparingSelection = new AtomicBoolean(false);
+    private final Object menuOpenMonitor = new Object();
 
     public PlayerSession(UUID playerId) {
         this.playerId = playerId;
@@ -53,6 +61,10 @@ public final class PlayerSession {
 
     public UUID getPlayerId() {
         return playerId;
+    }
+
+    public Object menuOpenMonitor() {
+        return menuOpenMonitor;
     }
 
     public SessionState getState() {
@@ -237,6 +249,14 @@ public final class PlayerSession {
         this.profileGateLocked = profileGateLocked;
     }
 
+    public boolean isSelectionAbandoned() {
+        return selectionAbandoned;
+    }
+
+    public void setSelectionAbandoned(boolean selectionAbandoned) {
+        this.selectionAbandoned = selectionAbandoned;
+    }
+
     public long getLastDisplacementRecoveryAt() {
         return lastDisplacementRecoveryAt;
     }
@@ -352,6 +372,18 @@ public final class PlayerSession {
         this.menuPrepTaskIds = new int[0];
     }
 
+    public int[] getMenuOpenRequestTaskIds() {
+        return menuOpenRequestTaskIds;
+    }
+
+    public void setMenuOpenRequestTaskIds(int[] menuOpenRequestTaskIds) {
+        this.menuOpenRequestTaskIds = menuOpenRequestTaskIds != null ? menuOpenRequestTaskIds : new int[0];
+    }
+
+    public void clearMenuOpenRequestTaskIds() {
+        this.menuOpenRequestTaskIds = new int[0];
+    }
+
     public Float getSavedWalkSpeed() {
         return savedWalkSpeed;
     }
@@ -402,6 +434,59 @@ public final class PlayerSession {
 
     public void resetMmoMenuOpenAttempts() {
         mmoMenuOpenAttempts = 0;
+        lastMmoMenuPromptAt = 0L;
+    }
+
+    /** Reinicia reintentos de apertura al llegar a la zona de seleccion (sin desbloquear si el menu ya se detecto). */
+    public void resetMmoMenuOpenCycle() {
+        mmoMenuOpenAttempts = 0;
+        lastMmoMenuPromptAt = 0L;
+        if (!menuDetected) {
+            mmoMenuOpenIssued = false;
+            mmoMenuOpenBlocked = false;
+        }
+    }
+
+    public boolean isMmoMenuOpenBlocked() {
+        return mmoMenuOpenBlocked;
+    }
+
+    public void stopFurtherMmoMenuOpens() {
+        mmoMenuOpenBlocked = true;
+    }
+
+    public boolean isMmoMenuOpenIssued() {
+        return mmoMenuOpenIssued;
+    }
+
+    public void markMmoMenuOpenIssued() {
+        mmoMenuOpenIssued = true;
+        mmoMenuOpenBlocked = true;
+    }
+
+    /** Una sola vez por conexion. resetMmoMenuOpenCycle no lo desbloquea. */
+    public boolean tryConsumeConsoleOpen() {
+        if (consoleOpenConsumed) {
+            return false;
+        }
+        consoleOpenConsumed = true;
+        return true;
+    }
+
+    public boolean isProfileGuiLockSoftened() {
+        return profileGuiLockSoftened;
+    }
+
+    public int incrementInventoryTraceLines() {
+        return ++inventoryTraceLines;
+    }
+
+    public boolean tryMarkProfileGuiLockSoftened() {
+        if (profileGuiLockSoftened) {
+            return false;
+        }
+        profileGuiLockSoftened = true;
+        return true;
     }
 
     public void resetForReconnect() {
@@ -420,6 +505,7 @@ public final class PlayerSession {
         freezeAnchor = null;
         movementFreezeActive = false;
         profileGateLocked = false;
+        selectionAbandoned = false;
         savedWalkSpeed = null;
         savedFlySpeed = null;
         savedMovementSpeed = null;
@@ -430,5 +516,11 @@ public final class PlayerSession {
         debugTrail.clear();
         preparingSelection.set(false);
         mmoMenuOpenAttempts = 0;
+        mmoMenuOpenBlocked = false;
+        mmoMenuOpenIssued = false;
+        consoleOpenConsumed = false;
+        profileGuiLockSoftened = false;
+        inventoryTraceLines = 0;
+        selectionAbandoned = false;
     }
 }

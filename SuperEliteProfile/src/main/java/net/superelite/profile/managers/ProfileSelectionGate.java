@@ -30,7 +30,7 @@ public final class ProfileSelectionGate {
             session.setProfileGateLocked(false);
             return false;
         }
-        if (!plugin.getNLoginIntegration().isPlayerAuthenticated(player)) {
+        if (!isLoginComplete(plugin, player, session)) {
             return false;
         }
         if (!plugin.getMmoProfilesIntegration().requiresProfileSelection(player, session)) {
@@ -81,13 +81,20 @@ public final class ProfileSelectionGate {
         if (state.ordinal() >= SessionState.WAITING_PROFILE_LOAD.ordinal()) {
             return false;
         }
-        if (!plugin.getNLoginIntegration().isPlayerAuthenticated(player)) {
+        if (!isLoginComplete(plugin, player, session)) {
             return false;
         }
         if (!plugin.getMmoProfilesIntegration().requiresProfileSelection(player, session)) {
             return false;
         }
         return !isEffectivelyInSelectionZone(plugin, player);
+    }
+
+    private static boolean isLoginComplete(SuperEliteProfile plugin, Player player, PlayerSession session) {
+        if (session.getState() != SessionState.UNAUTHENTICATED) {
+            return true;
+        }
+        return plugin.getNLoginIntegration().isPlayerAuthenticated(player);
     }
 
     public static boolean isInsideSelectionZone(SuperEliteProfile plugin, Player player) {

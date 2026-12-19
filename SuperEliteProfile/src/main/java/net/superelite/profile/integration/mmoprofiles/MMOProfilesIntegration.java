@@ -4,18 +4,22 @@ import fr.phoenixdevt.profiles.PlayerProfile;
 import fr.phoenixdevt.profiles.ProfileList;
 import fr.phoenixdevt.profiles.ProfileProvider;
 import net.superelite.profile.SuperEliteProfile;
+import net.superelite.profile.managers.ProfileMenuGuard;
+import net.superelite.profile.managers.ProfileSelectionHandsOff;
 import net.superelite.profile.models.PlayerSession;
 import net.superelite.profile.state.SessionState;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
+import java.util.ArrayList;
 import java.util.Optional;
 
 public final class MMOProfilesIntegration {
 
     private final SuperEliteProfile plugin;
     private final MMOProfilesProfileResolver resolver;
+    private final MMOProfilesMenuOpener menuOpener;
     private ProfileProvider provider;
     private boolean available;
     private boolean eventBridgeRegistered;
@@ -23,6 +27,7 @@ public final class MMOProfilesIntegration {
     public MMOProfilesIntegration(SuperEliteProfile plugin) {
         this.plugin = plugin;
         this.resolver = new MMOProfilesProfileResolver(plugin);
+        this.menuOpener = new MMOProfilesMenuOpener(plugin);
     }
 
     public void register() {
@@ -109,9 +114,6 @@ public final class MMOProfilesIntegration {
         return resolver.isProfileReady(player, session, data, profile);
     }
 
-    /**
-     * Jugador ya autenticado en nLogin pero aun sin perfil activo en MMOProfiles.
-     */
     public boolean requiresProfileSelection(Player player, PlayerSession session) {
         SessionState state = session.getState();
         if (state == SessionState.COMPLETED || state == SessionState.ERROR) {
@@ -149,5 +151,86 @@ public final class MMOProfilesIntegration {
 
     public MMOProfilesProfileResolver getResolver() {
         return resolver;
+    }
+
+    /** Una sola vez por conexion. Si el menu ya esta abierto, no lanza el comando. */
+    public void openMenuOnce(Player player) {
+        if (!player.isOnline()) {
+            return;
+        }
+        PlayerSession session = plugin.getSessionManager().getSession(player);
+        if (session.isMenuDetected()
+                || ProfileSelectionHandsOff.playerHasProfileMenuOpen(plugin, player, session)) {
+            session.tryConsumeConsoleOpen();
+            plugin.getSessionManager().markMenuDetected(player);
+            return;
+        }
+        menuOpener.tryOpenConsoleOnce(player, session, "unica");
+    }
+
+    /** Cierre con E u otra salida, sin perfil elegido. No es la apertura inicial. */
+    public void reopenMenuAfterManualClose(Player player) {
+        menuOpener.reopenAfterManualClose(player);
+    }
+
+    /**
+     * Un unico intento programado. Nunca reabre si el menu ya se vio o ya se envio open.
+     */
+    public void requestProfileMenuOpen(Player player, String reason) {
+        if (!player.isOnline()) {
+            return;
+        }
+        refreshProvider();
+        PlayerSession session = plugin.getSessionManager().getSession(player);
+        synchronized (session.menuOpenMonitor()) {
+            if (!ProfileSelectionHandsOff.mayIssueMenuOpen(plugin, player, session)) {
+                return;
+            }
+            plugin.getSessionManager().cancelMenuOpenRequests(session);
+            long openDelay = plugin.getPluginConfig().getMmoMenuSingleOpenDelayTicks();
+            int openId = Bukkit.getScheduler().runTaskLater(plugin,
+                    () -> openProfileMenuSingleShot(player, reason), openDelay).getTaskId();
+            session.setMenuOpenRequestTaskIds(new int[] {openId});
+        }
+    }
+
+    private void openProfileMenuSingleShot(Player player, String reason) {
+        if (!player.isOnline()) {
+            return;
+        }
+        PlayerSession session = plugin.getSessionManager().getSession(player);
+        synchronized (session.menuOpenMonitor()) {
+            plugin.getSessionManager().cancelMenuOpenRequests(session);
+            if (ProfileMenuGuard.hasProfileLikeMenuOpen(plugin, player, session)
+                    || ProfileSelectionHandsOff.playerHasProfileMenuOpen(plugin, player, session)) {
+                plugin.getSessionManager().markMenuDetected(player);
+                return;
+            }
+            if (!ProfileSelectionHandsOff.mayIssueMenuOpen(plugin, player, session)) {
+                return;
+            }
+            boolean opened;
+            if (ProfileSelectionHandsOff.enabled(plugin)) {
+                opened = menuOpener.tryOpenConsoleOnce(player, session, reason + "-console");
+            } else {
+                opened = menuOpener.tryOpenApiOnly(player, session, reason + "-api");
+                if (!opened) {
+                    opened = menuOpener.tryOpenConsoleOnce(player, session, reason + "-console");
+                }
+            }
+            if (opened) {
+                session.markMmoMenuOpenIssued();
+                plugin.getDiagnosticLogger().info("Apertura unica MMOProfiles para " + player.getName());
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (!player.isOnline()) {
+                        return;
+                    }
+                    if (ProfileSelectionHandsOff.playerHasProfileMenuOpen(
+                            plugin, player, plugin.getSessionManager().getSession(player))) {
+                        plugin.getSessionManager().markMenuDetected(player);
+                    }
+                }, 12L);
+            }
+        }
     }
 }

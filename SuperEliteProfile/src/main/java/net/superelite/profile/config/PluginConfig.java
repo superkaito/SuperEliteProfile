@@ -15,6 +15,7 @@ public final class PluginConfig {
 
     private boolean pluginEnabled;
     private boolean debug;
+    private boolean inventoryTrace;
     private boolean authenticationEnabled;
     private boolean profileSelectionEnabled;
     private boolean lockPlayer;
@@ -26,6 +27,10 @@ public final class PluginConfig {
     private boolean mmoMenuOpenEnabled;
     private List<String> mmoMenuOpenCommands;
     private int mmoMenuOpenMaxAttempts;
+    private boolean mmoMenuOpenFallbackOnly;
+    private int mmoMenuFallbackDelayTicks;
+    private boolean handsOffMmoProfilesGui;
+    private int mmoMenuSingleOpenDelayTicks;
     private boolean serverEntryEnabled;
     private boolean teleportToLobby;
     private int maxRetries;
@@ -68,6 +73,7 @@ public final class PluginConfig {
 
         pluginEnabled = config.getBoolean("settings.enabled", true);
         debug = config.getBoolean("settings.debug", false);
+        inventoryTrace = config.getBoolean("settings.inventory-trace", false);
         authenticationEnabled = config.getBoolean("settings.authentication.enabled", true);
         profileSelectionEnabled = config.getBoolean("settings.profile-selection.enabled", true)
                 && config.getBoolean("profile-selection.enabled", true);
@@ -76,21 +82,27 @@ public final class PluginConfig {
         menuDetectionTimeoutTicks = Math.max(20, config.getInt("settings.profile-selection.menu-detection.timeout-ticks", 200));
         menuTitleKeywords = lower(config.getStringList("settings.profile-selection.menu-detection.inventory-title-keywords"));
         menuReadinessEnabled = config.getBoolean("settings.profile-selection.menu-readiness.enabled", true);
-        List<Long> pulseList = new ArrayList<>();
-        for (int tick : config.getIntegerList("settings.profile-selection.menu-readiness.preparation-pulse-ticks")) {
-            pulseList.add((long) Math.max(1, tick));
-        }
-        if (pulseList.isEmpty()) {
-            menuPreparationPulseTicks = new long[] {1L, 5L, 10L, 20L, 40L, 60L, 100L, 140L};
-        } else {
-            menuPreparationPulseTicks = pulseList.stream().mapToLong(Long::longValue).toArray();
-        }
+        List<Integer> configuredPulses =
+                config.getIntegerList("settings.profile-selection.menu-readiness.preparation-pulse-ticks");
+        List<Integer> safePulses = ConfigUpdater.sanitizePulseList(
+                configuredPulses == null || configuredPulses.isEmpty() ? List.of(20, 60) : configuredPulses);
+        menuPreparationPulseTicks = safePulses.stream().mapToLong(Integer::longValue).toArray();
+
         mmoMenuOpenEnabled = config.getBoolean("settings.profile-selection.mmo-menu-open.enabled", true);
         mmoMenuOpenCommands = config.getStringList("settings.profile-selection.mmo-menu-open.console-commands");
         if (mmoMenuOpenCommands.isEmpty()) {
             mmoMenuOpenCommands = List.of("mmoprofiles open {player}");
         }
-        mmoMenuOpenMaxAttempts = Math.max(1, config.getInt("settings.profile-selection.mmo-menu-open.max-attempts", 12));
+        int rawMaxAttempts = config.getInt("settings.profile-selection.mmo-menu-open.max-attempts", 1);
+        mmoMenuOpenMaxAttempts = Math.min(Math.max(1, rawMaxAttempts), 2);
+        mmoMenuOpenFallbackOnly =
+                config.getBoolean("settings.profile-selection.mmo-menu-open.fallback-only", true);
+        mmoMenuFallbackDelayTicks = Math.max(40,
+                config.getInt("settings.profile-selection.mmo-menu-open.fallback-delay-ticks", 80));
+        handsOffMmoProfilesGui =
+                config.getBoolean("settings.profile-selection.hands-off-mmoprofiles-gui", true);
+        mmoMenuSingleOpenDelayTicks = Math.max(10,
+                config.getInt("settings.profile-selection.mmo-menu-open.single-open-delay-ticks", 20));
 
         serverEntryEnabled = config.getBoolean("settings.server-entry.enabled", true);
         teleportToLobby = config.getBoolean("settings.server-entry.teleport-to-lobby", true);
@@ -114,6 +126,11 @@ public final class PluginConfig {
         cleanupOnQuit = config.getBoolean("settings.disconnect.cleanup-on-quit", true);
 
         allowedCommands = lower(config.getStringList("allowed-commands"));
+        for (String builtin : List.of("server", "lobby", "hub", "spawn", "leave")) {
+            if (!allowedCommands.contains(builtin)) {
+                allowedCommands.add(builtin);
+            }
+        }
 
         selectionLocationEnabled = config.getBoolean("profile-selection.enabled", true);
         selectionLocation = StoredLocation.fromSection(config.getConfigurationSection("profile-selection.location"));
@@ -207,6 +224,10 @@ public final class PluginConfig {
         return debug;
     }
 
+    public boolean isInventoryTrace() {
+        return inventoryTrace;
+    }
+
     public boolean isAuthenticationEnabled() {
         return authenticationEnabled;
     }
@@ -249,6 +270,22 @@ public final class PluginConfig {
 
     public int getMmoMenuOpenMaxAttempts() {
         return mmoMenuOpenMaxAttempts;
+    }
+
+    public boolean isMmoMenuOpenFallbackOnly() {
+        return mmoMenuOpenFallbackOnly;
+    }
+
+    public int getMmoMenuFallbackDelayTicks() {
+        return mmoMenuFallbackDelayTicks;
+    }
+
+    public boolean isHandsOffMmoProfilesGui() {
+        return handsOffMmoProfilesGui;
+    }
+
+    public int getMmoMenuSingleOpenDelayTicks() {
+        return mmoMenuSingleOpenDelayTicks;
     }
 
     public boolean isServerEntryEnabled() {
@@ -365,7 +402,7 @@ public final class PluginConfig {
             return true;
         }
         if (title == null || title.isBlank()) {
-            return true;
+            return false;
         }
         String lower = title.toLowerCase(Locale.ROOT);
         return lower.contains("menu") || lower.contains("select") || lower.contains("perfil");
@@ -408,16 +445,37 @@ public final class PluginConfig {
     }
 
     public boolean isCommandAllowed(String rawMessage) {
-        if (rawMessage == null || rawMessage.isBlank()) {
+        String label = commandLabel(rawMessage);
+        if (label.isEmpty()) {
             return false;
         }
-        String trimmed = rawMessage.startsWith("/") ? rawMessage.substring(1) : rawMessage;
-        String label = trimmed.split("\\s+")[0].toLowerCase(Locale.ROOT);
         for (String allowed : allowedCommands) {
             if (label.equals(allowed) || label.startsWith(allowed + ":")) {
                 return true;
             }
         }
         return false;
+    }
+
+    public boolean isLeaveOrProxyCommand(String rawMessage) {
+        String label = commandLabel(rawMessage);
+        if (label.isEmpty()) {
+            return false;
+        }
+        return label.equals("server")
+                || label.equals("lobby")
+                || label.equals("hub")
+                || label.equals("spawn")
+                || label.equals("leave")
+                || label.equals("gserver")
+                || label.endsWith(":server");
+    }
+
+    private static String commandLabel(String rawMessage) {
+        if (rawMessage == null || rawMessage.isBlank()) {
+            return "";
+        }
+        String trimmed = rawMessage.startsWith("/") ? rawMessage.substring(1) : rawMessage;
+        return trimmed.split("\\s+")[0].toLowerCase(Locale.ROOT);
     }
 }

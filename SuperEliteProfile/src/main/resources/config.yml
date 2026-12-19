@@ -1,12 +1,18 @@
+# El plugin actualiza solo este archivo al poner un JAR nuevo (ver config-version).
+config-version: 7
+
 settings:
   enabled: true
   debug: false
+  inventory-trace: false
 
   authentication:
     enabled: true
 
   profile-selection:
     enabled: true
+    # true = solo congelar movimiento; MMOProfiles controla menu/clics (recomendado)
+    hands-off-mmoprofiles-gui: true
     # Solo durante seleccion de perfil (nLogin bloquea antes del /login)
     lock-player: true
     menu-detection:
@@ -21,20 +27,18 @@ settings:
         - select
     mmo-menu-open:
       enabled: true
-      max-attempts: 12
+      # true = MMOProfiles abre solo; /mmoprofiles open solo si tras el delay no hay GUI (evita doble menu)
+      fallback-only: true
+      single-open-delay-ticks: 20
+      fallback-delay-ticks: 80
+      max-attempts: 1
       console-commands:
         - "mmoprofiles open {player}"
     menu-readiness:
       enabled: true
       preparation-pulse-ticks:
-        - 1
-        - 5
-        - 10
         - 20
-        - 40
         - 60
-        - 100
-        - 140
 
   server-entry:
     enabled: true
@@ -45,7 +49,7 @@ settings:
 
   recovery:
     enabled: true
-    # false = si mandas al lobby durante seleccion, el plugin NO pelea (no cierra GUI ni re-TP). true = devuelve al spawn de seleccion.
+    # false = /server lobby u otro destino: el plugin suelta freeze y NO reabre el menu. true = intenta devolver al spawn de seleccion.
     return-to-selection-on-displace: false
     keep-player-locked-on-error: true
     profile-load-timeout-ticks: 6000
@@ -131,6 +135,11 @@ lobby:
     pitch: 0.0
 
 allowed-commands:
+  - server
+  - lobby
+  - hub
+  - spawn
+  - leave
   - msg
   - r
   - reply

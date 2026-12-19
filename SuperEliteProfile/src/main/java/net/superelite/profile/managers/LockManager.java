@@ -39,16 +39,22 @@ public final class LockManager {
         }
         globalEnforcerTaskId = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (Player player : Bukkit.getOnlinePlayers()) {
-                plugin.getSessionManager().releaseSelectionLockIfDisplaced(player, "enforcer");
                 PlayerSession session = plugin.getSessionManager().getSession(player);
+                if (session.isAuthorizedTeleport()) {
+                    continue;
+                }
                 if (!ProfileSelectionGate.isActive(plugin, player, session)) {
                     if (session.isMovementFreezeActive()) {
                         disengageMovement(player, session);
                     }
                     continue;
                 }
+                if (plugin.getPluginConfig().isHandsOffMmoProfilesGui()
+                        && session.isInProfileSelectionPhase()) {
+                    continue;
+                }
                 SessionState state = session.getState();
-                if (state == SessionState.UNAUTHENTICATED || state == SessionState.AUTHENTICATED) {
+                if (state == SessionState.AUTHENTICATED && !session.isPreparingSelection()) {
                     plugin.getSessionManager().bootstrapSelectionIfNeeded(player, "gate-enforcer");
                 }
                 Location anchor = ProfileSelectionGate.resolveFreezeAnchor(plugin, session, player);
@@ -88,6 +94,27 @@ public final class LockManager {
         restoreMovement(player, session);
     }
 
+    /** Quita atributos de freeze para que la GUI de MMOProfiles acepte clics. */
+    public void stripFreezeSideEffects(Player player, PlayerSession session) {
+        removeTransientAttributeFreeze(player);
+        if (session.getSavedWalkSpeed() == null) {
+            session.setSavedWalkSpeed(player.getWalkSpeed());
+        }
+    }
+
+    public void softenLockForProfileMenu(Player player, PlayerSession session) {
+        if (!session.tryMarkProfileGuiLockSoftened()) {
+            return;
+        }
+        removeTransientAttributeFreeze(player);
+        if (session.getSavedWalkSpeed() != null) {
+            player.setWalkSpeed(session.getSavedWalkSpeed());
+        } else {
+            player.setWalkSpeed(0.2f);
+        }
+        plugin.getDiagnosticLogger().debug("Freeze suavizado para GUI de perfiles: " + player.getName());
+    }
+
     public void release(Player player) {
         PlayerSession session = plugin.getSessionManager().getSession(player);
         disengageMovement(player, session);
@@ -113,13 +140,7 @@ public final class LockManager {
             player.setGameMode(GameMode.ADVENTURE);
         }
 
-        if (!ProfileMenuGuard.shouldPausePositionPin(plugin, player, session)) {
-            Location pinned = anchor.clone();
-            pinned.setYaw(player.getLocation().getYaw());
-            pinned.setPitch(player.getLocation().getPitch());
-            player.teleport(pinned);
-        }
-
+        // No teleport de freeze: cierra o desincroniza la GUI de MMOProfiles (clics muertos).
         player.setVelocity(new Vector(0, 0, 0));
         player.setWalkSpeed(0.0f);
         player.setFlySpeed(0.0f);

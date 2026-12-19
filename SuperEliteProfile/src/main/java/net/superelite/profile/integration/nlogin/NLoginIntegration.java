@@ -1,7 +1,6 @@
 package net.superelite.profile.integration.nlogin;
 
 import com.nickuc.login.api.nLoginAPI;
-import com.nickuc.login.api.types.Identity;
 import net.superelite.profile.SuperEliteProfile;
 import net.superelite.profile.utils.MainThread;
 import org.bukkit.Bukkit;
@@ -111,17 +110,9 @@ public final class NLoginIntegration {
             if (api.isAuthenticated(name)) {
                 return true;
             }
-            if (api.isAuthenticated(Identity.ofKnownName(name))) {
-                return true;
-            }
-            if (api.isAuthenticated(Identity.ofOffline(name))) {
-                return true;
-            }
-            if (api.isAuthenticated(Identity.ofPremium(name, player.getUniqueId()))) {
-                return true;
-            }
             String realName = api.getRealName(name);
-            if (realName != null && !realName.isBlank() && api.isAuthenticated(realName)) {
+            if (realName != null && !realName.isBlank() && !realName.equalsIgnoreCase(name)
+                    && api.isAuthenticated(realName)) {
                 return true;
             }
         } catch (Throwable throwable) {

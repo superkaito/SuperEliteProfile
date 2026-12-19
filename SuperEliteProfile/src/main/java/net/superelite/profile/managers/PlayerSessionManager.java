@@ -92,18 +92,41 @@ public final class PlayerSessionManager {
     }
 
     /**
-     * Suelta freeze y pulsos al instante si el jugador no esta en la zona efectiva de seleccion.
+     * Para el spam de /mmoprofiles open. No suelta freeze ni teleports.
      */
+    public void stopMmoMenuOpening(Player player, boolean closeInventory, String reason) {
+        PlayerSession session = getSession(player);
+        boolean alreadyBlocked = session.isMmoMenuOpenBlocked();
+        session.stopFurtherMmoMenuOpens();
+        menuReadinessManager.cancelPreparation(session);
+        if (closeInventory) {
+            try {
+                net.superelite.profile.utils.InventoryTrace.ourCall(plugin, player, "cerrar-inventario motivo=" + reason);
+                player.closeInventory();
+            } catch (Throwable ignored) {
+            }
+            session.setProfileMenuOpen(false);
+        }
+        if (!alreadyBlocked) {
+            plugin.getDiagnosticLogger().debug(
+                    "Apertura de menu MMO detenida (" + reason + ") para " + player.getName());
+        }
+    }
+
+    /**
+     * @deprecated usar {@link #stopMmoMenuOpening(Player, boolean, String)} — no corta freeze/TP.
+     */
+    public void abandonSelection(Player player, String reason) {
+        stopMmoMenuOpening(player, true, reason);
+    }
+
     public void releaseSelectionLockIfDisplaced(Player player, String reason) {
-        if (!ProfileSelectionGate.isDisplacedFromSelection(plugin, player, getSession(player))) {
+        PlayerSession session = getSession(player);
+        if (!ProfileSelectionGate.isDisplacedFromSelection(plugin, player, session)
+                && !ProfileSelectionGate.isInsideLobbyZone(plugin, player)) {
             return;
         }
-        PlayerSession session = getSession(player);
-        session.setProfileGateLocked(false);
-        lockManager.disengageMovement(player, session);
-        menuReadinessManager.cancelPreparation(session);
-        menuReadinessManager.promptMmoMenuIfNeeded(player, session, reason);
-        plugin.getDiagnosticLogger().debug("Hands-off seleccion (" + reason + "): " + player.getName());
+        stopMmoMenuOpening(player, false, reason);
     }
 
     /**
@@ -117,7 +140,9 @@ public final class PlayerSessionManager {
         if (!ProfileSelectionGate.isDisplacedFromSelection(plugin, player, getSession(player))) {
             return;
         }
-        if (ProfileMenuGuard.hasProfileLikeMenuOpen(player) || getSession(player).isProfileMenuOpen()) {
+        PlayerSession displacedSession = getSession(player);
+        if (ProfileMenuGuard.hasProfileLikeMenuOpen(plugin, player, displacedSession)
+                || displacedSession.isProfileMenuOpen()) {
             return;
         }
         if (!plugin.getPluginConfig().isReturnToSelectionOnDisplace()) {
@@ -216,8 +241,11 @@ public final class PlayerSessionManager {
             plugin.getServerEntryManager().beginEntry(player, false);
             return;
         }
-        if (ProfileSelectionGate.isDisplacedFromSelection(plugin, player, session)) {
-            releaseSelectionLockIfDisplaced(player, "prepare-skip");
+        SessionState current = session.getState();
+        if (current == SessionState.SELECTING_PROFILE
+                || current == SessionState.PROFILE_SELECTION_RECEIVED
+                || current == SessionState.WAITING_PROFILE_LOAD) {
+            plugin.getDiagnosticLogger().debug("prepareSelection omitido (flujo activo): " + player.getName());
             return;
         }
         if (!session.tryBeginPreparingSelection()) {
@@ -266,12 +294,14 @@ public final class PlayerSessionManager {
         if (session.getState() == SessionState.COMPLETED || session.getState() == SessionState.ERROR) {
             return;
         }
-        if (ProfileSelectionGate.isDisplacedFromSelection(plugin, player, session)) {
-            releaseSelectionLockIfDisplaced(player, reason);
+        if (session.getState().ordinal() >= SessionState.SELECTING_PROFILE.ordinal()
+                && ProfileSelectionGate.isDisplacedFromSelection(plugin, player, session)) {
+            stopMmoMenuOpening(player, false, reason);
             return;
         }
         if (session.getState().ordinal() >= SessionState.SELECTING_PROFILE.ordinal()) {
-            if (ProfileSelectionGate.isActive(plugin, player, session)) {
+            if (ProfileSelectionGate.isActive(plugin, player, session)
+                    && !plugin.getPluginConfig().isHandsOffMmoProfilesGui()) {
                 lockManager.engageMovement(player, session, session.getFreezeAnchor());
             }
             return;
@@ -287,20 +317,28 @@ public final class PlayerSessionManager {
         selection.toBukkitLocation().ifPresent(loc -> {
             session.setSelectionAnchor(loc.clone());
             session.setProfileGateLocked(true);
-            lockManager.engageMovement(player, session, loc);
+            if (!plugin.getPluginConfig().isHandsOffMmoProfilesGui()) {
+                lockManager.engageMovement(player, session, loc);
+            } else {
+                lockManager.stripFreezeSideEffects(player, session);
+            }
         });
         plugin.getDiagnosticLogger().movedToSelection(player);
         plugin.getFeedbackManager().selectionTeleport(player);
         plugin.getDiagnosticLogger().waitingMenu(player);
         startMenuDetection(player, session);
         startProfileReadyPoll(player, session);
-        if (plugin.getPluginConfig().isMenuReadinessEnabled()) {
-            if (!ProfileSelectionGate.isDisplacedFromSelection(plugin, player, session)) {
-                player.closeInventory();
-                session.resetMmoMenuOpenAttempts();
-                menuReadinessManager.beginPreparation(player, session);
-                plugin.getDiagnosticLogger().waitingMenu(player);
-            }
+        if (plugin.getPluginConfig().isMenuReadinessEnabled()
+                && !plugin.getPluginConfig().isHandsOffMmoProfilesGui()) {
+            session.resetMmoMenuOpenCycle();
+            menuReadinessManager.beginPreparation(player, session);
+        } else if (plugin.getPluginConfig().isHandsOffMmoProfilesGui()) {
+            long delay = plugin.getPluginConfig().getMmoMenuSingleOpenDelayTicks();
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline()) {
+                    plugin.getMmoProfilesIntegration().openMenuOnce(player);
+                }
+            }, delay);
         }
     }
 
@@ -413,12 +451,27 @@ public final class PlayerSessionManager {
 
     public void markMenuDetected(Player player) {
         PlayerSession session = getSession(player);
-        if (!session.isMenuDetected()) {
-            session.setMenuDetected(true);
+        synchronized (session.menuOpenMonitor()) {
+            if (session.isMenuDetected()) {
+                return;
+            }
+            session.setProfileMenuOpen(true);
+            cancelMenuOpenRequests(session);
             menuReadinessManager.cancelPreparation(session);
+            session.markMmoMenuOpenIssued();
+            session.setMenuDetected(true);
             plugin.getDiagnosticLogger().menuDetected(player);
             plugin.getFeedbackManager().menuDetected(player);
         }
+    }
+
+    public void cancelMenuOpenRequests(PlayerSession session) {
+        for (int taskId : session.getMenuOpenRequestTaskIds()) {
+            if (taskId != -1) {
+                Bukkit.getScheduler().cancelTask(taskId);
+            }
+        }
+        session.clearMenuOpenRequestTaskIds();
     }
 
     public void shutdown() {
@@ -437,6 +490,7 @@ public final class PlayerSessionManager {
         cancelProfileLoadTimeout(session);
         cancelAuthPoll(session);
         cancelProfileReadyPoll(session);
+        cancelMenuOpenRequests(session);
         menuReadinessManager.cancelPreparation(session);
     }
 
@@ -467,9 +521,12 @@ public final class PlayerSessionManager {
                     || session.getState() == SessionState.TELEPORTING
                     || session.getState() == SessionState.COMPLETED) {
                 cancelProfileReadyPoll(session);
+                return;
             }
             if (attempts[0] >= maxAttempts) {
-                plugin.getDiagnosticLogger().warn("Sondeo de perfil listo agotado para " + player.getName());
+                plugin.getDiagnosticLogger().debug(
+                        "Sondeo de perfil listo detenido para " + player.getName() + " (sigue esperando eventos MMOProfiles)");
+                cancelProfileReadyPoll(session);
             }
         }, 2L, 2L).getTaskId();
         session.setProfileReadyPollTaskId(taskId);
